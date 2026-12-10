@@ -60,7 +60,7 @@ RENEWAL_NOTICE_DAYS = 30          # renewal email this long before access ends
 LOOP_INTERVAL_SECONDS = 5 * 60
 
 SITE_URL = os.environ.get("GIFT_SITE_URL", "https://goodlie.golf").rstrip("/")
-API_PUBLIC_URL = os.environ.get("API_PUBLIC_URL", "").rstrip("/")
+API_PUBLIC_URL = os.environ.get("API_PUBLIC_URL", "https://web-production-b24db.up.railway.app").rstrip("/")
 
 # Codes avoid 0/O, 1/I/L so they survive being read off a printed card.
 CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
