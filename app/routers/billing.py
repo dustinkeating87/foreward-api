@@ -170,4 +170,8 @@ def _handle_subscription_deleted(subscription: dict):
         "trial_end": None,
     }).eq("id", user_id).execute()
 
-    supabase_admin.table("alert_profiles").update({"active": False}).eq("user_id", user_id).execute()
+    # Pause by the canonical status column (the scraper's export reads
+    # status='active'), and the legacy flag for the dashboard toggle.
+    # Same effect as the gift expiry sweep (app/gift.py end_expired_gift_access).
+    supabase_admin.table("alert_profiles").update({"active": False, "status": "paused"}) \
+        .eq("user_id", user_id).eq("status", "active").execute()
