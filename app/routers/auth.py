@@ -189,6 +189,8 @@ def me(current_user=Depends(get_current_user)):
         "notify_email": profile.get("notify_email"),
         "notify_phone": profile.get("notify_phone"),
         "trial_end": profile.get("trial_end"),
+        "gift_access_until": profile.get("gift_access_until"),
+        "has_subscription": bool(profile.get("stripe_subscription_id")),
         "notify_updated_at": profile.get("notify_updated_at"),
     }
 

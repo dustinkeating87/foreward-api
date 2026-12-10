@@ -5,7 +5,9 @@ from app.database import supabase_admin
 from app.dependencies import get_current_user
 from app.email import send_paid_signup_email
 from app.schemas import CheckoutSessionRequest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from app.gift import mark_gift_paid, gift_still_running
+from app.util.dates import _parse_iso
 
 stripe.api_key = settings.stripe_secret_key
 
@@ -14,7 +16,7 @@ router = APIRouter(tags=["billing"])
 
 @router.post("/create-checkout-session")
 def create_checkout_session(body: CheckoutSessionRequest, current_user=Depends(get_current_user)):
-    profile_result = supabase_admin.table("user_profiles").select("stripe_customer_id").eq("id", str(current_user.id)).maybe_single().execute()
+    profile_result = supabase_admin.table("user_profiles").select("stripe_customer_id, gift_access_until").eq("id", str(current_user.id)).maybe_single().execute()
     profile = profile_result.data or {}
 
     customer_id = profile.get("stripe_customer_id")
@@ -37,6 +39,15 @@ def create_checkout_session(body: CheckoutSessionRequest, current_user=Depends(g
         "cancel_url": settings.cancel_url,
         "metadata": {"supabase_user_id": str(current_user.id)},
     }
+    # Gift members who subscribe early are not charged until their gift year
+    # ends: the first charge is deferred to gift_access_until. Stripe requires
+    # trial_end at least 48h out, so a gift ending sooner just starts billing now.
+    gift_until = profile.get("gift_access_until")
+    if gift_until:
+        gift_until_dt = _parse_iso(gift_until)
+        if gift_until_dt > datetime.now(timezone.utc) + timedelta(hours=49):
+            session_params["subscription_data"] = {"trial_end": int(gift_until_dt.timestamp())}
+
     if settings.founder_coupon_id:
         session_params["discounts"] = [{"coupon": settings.founder_coupon_id}]
 
@@ -86,7 +97,11 @@ async def stripe_webhook(request: Request):
         raise HTTPException(status_code=400, detail=str(e))
 
     if event["type"] == "checkout.session.completed":
-        _handle_checkout_completed(event["data"]["object"])
+        session_obj = event["data"]["object"]
+        if (session_obj.get("metadata") or {}).get("kind") == "gift":
+            mark_gift_paid(session_obj)
+        else:
+            _handle_checkout_completed(session_obj)
     elif event["type"] == "customer.subscription.deleted":
         _handle_subscription_deleted(event["data"]["object"])
 
@@ -135,11 +150,19 @@ def _handle_subscription_deleted(subscription: dict):
     if not subscription_id:
         return
 
-    result = supabase_admin.table("user_profiles").select("id").eq("stripe_subscription_id", subscription_id).maybe_single().execute()
+    result = supabase_admin.table("user_profiles").select("id, gift_access_until").eq("stripe_subscription_id", subscription_id).maybe_single().execute()
     if not result.data:
         return
 
     user_id = result.data["id"]
+
+    if gift_still_running(result.data):
+        # Cancelled a subscription started during a gift year: the gift keeps them active.
+        supabase_admin.table("user_profiles").update({
+            "stripe_subscription_id": None,
+            "trial_end": None,
+        }).eq("id", user_id).execute()
+        return
 
     supabase_admin.table("user_profiles").update({
         "is_active": False,

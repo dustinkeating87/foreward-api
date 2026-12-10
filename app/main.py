@@ -9,11 +9,12 @@ from typing import Optional
 from fastapi import FastAPI, HTTPException, Header, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-from app.routers import auth, alerts, billing, invites, admin, course_requests, activity, phone_verification, courses
+from app.routers import auth, alerts, billing, invites, admin, course_requests, activity, phone_verification, courses, gifts
 from app.database import supabase, supabase_admin
 from app.config import settings
 from app.heartbeat_monitor import heartbeat_monitor_loop
 from app.idle_nudge import idle_nudge_loop
+from app.gift import gift_loop
 from app.util.dates import _parse_iso
 import httpx
 
@@ -26,11 +27,17 @@ async def lifespan(app):
     app.state.phone_rate_limit = {}
     heartbeat_task = asyncio.create_task(heartbeat_monitor_loop())
     nudge_task = asyncio.create_task(idle_nudge_loop())
+    gift_task = asyncio.create_task(gift_loop())
     try:
         yield
     finally:
         heartbeat_task.cancel()
         nudge_task.cancel()
+        gift_task.cancel()
+        try:
+            await gift_task
+        except asyncio.CancelledError:
+            pass
         try:
             await heartbeat_task
         except asyncio.CancelledError:
@@ -59,6 +66,7 @@ app.include_router(course_requests.router)
 app.include_router(activity.router)
 app.include_router(phone_verification.router)
 app.include_router(courses.router)
+app.include_router(gifts.router)
 
 def _require_api_key(x_api_key: Optional[str]):
     if not settings.export_api_key or x_api_key != settings.export_api_key:

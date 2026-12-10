@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     free_tier_enabled: bool = False
     frontend_url: str = "http://localhost:3000"
     founder_coupon_id: str = ""
+    stripe_gift_price_id: str = ""  # optional; gift checkout sets $49.99 CAD inline when unset
     paywall_email_dry_run: bool = True
 
     model_config = {"env_file": ".env", "extra": "ignore"}
