@@ -97,6 +97,12 @@ def _platform_status(streak: int, threshold: int) -> str:
     return "healthy"
 
 
+def _err_name(exc: Exception) -> str:
+    # Short error name in admin 500s: there's no Railway log access from
+    # Claude sessions, so this is the only way to see why a query failed.
+    return f"{type(exc).__name__}: {str(exc)[:200]}"
+
+
 def require_admin(current_user=Depends(get_current_user)):
     if current_user.email not in ADMIN_EMAILS:
         raise HTTPException(status_code=403, detail="Admin access required")
@@ -425,7 +431,7 @@ def admin_users(
         ).not_.is_("user_id", None).execute()
     except Exception as exc:
         log.error("admin_users query failed: %s", exc)
-        raise HTTPException(status_code=500, detail="Failed to fetch users")
+        raise HTTPException(status_code=500, detail=f"Failed to fetch users ({_err_name(exc)})")
 
     alerts_by_user: dict = {}
     for a in alerts_result.data or []:
@@ -549,7 +555,7 @@ def admin_alerts(
             emails_by_uid = {r["id"]: r.get("email") for r in (emails_result.data or [])}
     except Exception as exc:
         log.error("admin_alerts query failed: %s", exc)
-        raise HTTPException(status_code=500, detail="Failed to fetch alerts")
+        raise HTTPException(status_code=500, detail=f"Failed to fetch alerts ({_err_name(exc)})")
 
     search_lower = search.lower() if search else None
     alerts = []
@@ -614,7 +620,7 @@ def admin_recent_fires(
             emails_by_uid = {r["id"]: r.get("email") for r in (emails_result.data or [])}
     except Exception as exc:
         log.error("admin_recent_fires query failed: %s", exc)
-        raise HTTPException(status_code=500, detail="Failed to fetch recent fires")
+        raise HTTPException(status_code=500, detail=f"Failed to fetch recent fires ({_err_name(exc)})")
 
     fires = [
         {
@@ -649,7 +655,7 @@ def admin_course_demand(current_user=Depends(require_admin)):
         ).gte("created_at", cutoff_30d).not_.is_("course_name", None).execute()
     except Exception as exc:
         log.error("admin_course_demand query failed: %s", exc)
-        raise HTTPException(status_code=500, detail="Failed to fetch course demand")
+        raise HTTPException(status_code=500, detail=f"Failed to fetch course demand ({_err_name(exc)})")
 
     course_alerts: dict = {}
     course_users: dict = {}
@@ -692,7 +698,7 @@ def admin_course_requests(current_user=Depends(require_admin)):
         ).execute()
     except Exception as exc:
         log.error("admin_course_requests query failed: %s", exc)
-        raise HTTPException(status_code=500, detail="Failed to fetch course requests")
+        raise HTTPException(status_code=500, detail=f"Failed to fetch course requests ({_err_name(exc)})")
 
     groups: dict = {}
     for row in result.data or []:
