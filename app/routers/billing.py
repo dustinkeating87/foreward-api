@@ -48,13 +48,14 @@ def create_checkout_session(body: CheckoutSessionRequest, current_user=Depends(g
         if gift_until_dt > datetime.now(timezone.utc) + timedelta(hours=49):
             session_params["subscription_data"] = {"trial_end": int(gift_until_dt.timestamp())}
 
-    if settings.founder_coupon_id:
-        session_params["discounts"] = [{"coupon": settings.founder_coupon_id}]
+    founder_coupon = settings.founder_coupon_id if settings.founder_offer_open else ""
+    if founder_coupon:
+        session_params["discounts"] = [{"coupon": founder_coupon}]
 
     try:
         session = stripe.checkout.Session.create(**session_params)
     except stripe.StripeError as e:
-        if settings.founder_coupon_id:
+        if founder_coupon:
             # Coupon rejected — retry at full price so checkout never blocks
             session_params.pop("discounts", None)
             try:

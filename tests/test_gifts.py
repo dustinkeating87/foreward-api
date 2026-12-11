@@ -409,3 +409,20 @@ def test_fetch_one_takes_first_row():
     q.limit.assert_called_once_with(1)
     q.limit.return_value.execute.return_value = MagicMock(data=[])
     assert G.fetch_one(q) is None
+
+
+def test_checkout_skips_founder_coupon_while_offer_closed():
+    from app.routers import billing as B
+    created = []
+    profile = MagicMock(data={"stripe_customer_id": "cus_1", "gift_access_until": None})
+    db = MagicMock()
+    db.table.return_value.select.return_value.eq.return_value.maybe_single.return_value.execute.return_value = profile
+    with patch.object(B, "supabase_admin", db), \
+         patch.object(B.stripe.checkout.Session, "create", side_effect=lambda **k: created.append(k) or MagicMock(url="u")), \
+         patch.object(B, "settings") as s:
+        s.founder_coupon_id, s.founder_offer_open, s.stripe_price_id = "coupon_x", False, "price_x"
+        B.create_checkout_session(B.CheckoutSessionRequest(), current_user=MagicMock(id="u1", email="a@b.c"))
+        s.founder_offer_open = True
+        B.create_checkout_session(B.CheckoutSessionRequest(), current_user=MagicMock(id="u1", email="a@b.c"))
+    assert "discounts" not in created[0]
+    assert created[1]["discounts"] == [{"coupon": "coupon_x"}]

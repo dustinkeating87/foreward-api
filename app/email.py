@@ -217,9 +217,8 @@ def send_paywall_email(to: str) -> None:
             "Good news: it worked. You told us where you wanted to play, we watched the tee sheet for you, "
             "and your phone went off when a spot opened.\n\n"
             "Bad news: that was your free one. Keeping this going costs money to run.\n\n"
-            "The first 100 members lock in at $4.99 a month for their first year, then $9.99. "
-            "Applies automatically at checkout, no code needed. Up to 10 alerts at once, across every "
-            "course we watch. Cancel anytime. The count is not posted.\n\n"
+            "A membership is $9.99 a month. Up to 10 alerts at once, across every "
+            "course we watch. Cancel anytime.\n\n"
             "Keep watching? https://goodlie.golf/subscribe\n\n"
             "Good Lie"
         ),
