@@ -7,6 +7,7 @@ from app.config import settings
 from datetime import datetime, timezone, timedelta
 from app.util.dates import _parse_iso
 from app.util.phone import hash_phone, is_valid_e164
+from app.util.fixed_phones import fixed_phone_code
 
 log = logging.getLogger(__name__)
 
@@ -82,8 +83,12 @@ def signup_free_tier(body: SignupFreeTierRequest):
         log.warning("signup_free_tier: 401 path=phone_mismatch")
         raise HTTPException(status_code=401, detail="This verification code was sent to a different phone number. Please use the same number you entered when requesting the code.")
 
+    # Test numbers (app/util/fixed_phones.py) may sign up any number of accounts
+    # and are never stored as phone_hash, so the unique index does not apply.
+    is_test_phone = fixed_phone_code(body.phone_e164) is not None
+
     # Phone uniqueness: one free-tier account per phone number (lifetime)
-    existing_rows = (
+    existing_rows = [] if is_test_phone else (
         supabase_admin.table("user_profiles")
         .select("id")
         .eq("phone_hash", phone_hash)
@@ -129,7 +134,7 @@ def signup_free_tier(body: SignupFreeTierRequest):
     try:
         supabase_admin.table("user_profiles").update({
             "phone_verified": True,
-            "phone_hash": phone_hash,
+            "phone_hash": None if is_test_phone else phone_hash,
             "notify_phone": body.phone_e164,
         }).eq("id", user_id).execute()
 

@@ -13,6 +13,7 @@ from app.ip_rate_limit import check_ip_rate_limit
 from app.phone_rate_limit import check_phone_rate_limit
 from app.twilio_lookup import LookupBlocked, check_phone
 from app.util.phone import hash_phone, is_valid_e164
+from app.util.fixed_phones import fixed_phone_code
 # Python 3.9 compat: see app/util/dates.py
 from app.util.dates import _parse_iso
 
@@ -60,6 +61,20 @@ def _send_sms(to: str, body: str) -> None:
     r.raise_for_status()
 
 
+def _store_code(phone_hash: str, code: str) -> None:
+    expires_at = (datetime.now(timezone.utc) + timedelta(minutes=CODE_TTL_MINUTES)).isoformat()
+    supabase_admin.table("phone_verification_codes") \
+        .delete() \
+        .eq("phone_hash", phone_hash) \
+        .eq("used", False) \
+        .execute()
+    supabase_admin.table("phone_verification_codes").insert({
+        "phone_hash": phone_hash,
+        "code": code,
+        "expires_at": expires_at,
+    }).execute()
+
+
 def _generate_code() -> str:
     return f"{secrets.randbelow(1_000_000):06d}"
 
@@ -70,6 +85,12 @@ def send_verification_code(body: SendCodeRequest, request: Request):
 
     if not is_valid_e164(body.phone):
         raise HTTPException(status_code=422, detail="Phone must be in E.164 format (e.g. +14155551234).")
+
+    fixed_code = fixed_phone_code(body.phone)
+    if fixed_code:
+        _store_code(hash_phone(body.phone), fixed_code)
+        log.info("send_verification_code: test number, fixed code stored, no SMS")
+        return {"success": True}
 
     check_ip_rate_limit(request)
 
@@ -175,6 +196,11 @@ def resend_verification_code(body: ResendCodeRequest, request: Request):
 
     if not is_valid_e164(body.phone):
         raise HTTPException(status_code=422, detail="Phone must be in E.164 format.")
+
+    fixed_code = fixed_phone_code(body.phone)
+    if fixed_code:
+        _store_code(hash_phone(body.phone), fixed_code)
+        return {"success": True}
 
     phone_hash = hash_phone(body.phone)
     now = datetime.now(timezone.utc)
