@@ -373,3 +373,20 @@ def test_emails_render_and_escape():
 
 def test_year_line_weekdays_are_real():
     assert G.year_line("your") == "Your year starts Fri 25 Dec 2026, or the day you claim it if that's later."
+
+
+def test_new_emails_explain_the_service_and_follow_copy_rules():
+    self_gift = dict(PAID_ROW, delivery="self", recipient_email=None, send_at=None)
+    email_gift = dict(PAID_ROW, delivery="email", recipient_email="dad@x.com",
+                      send_at="2026-12-25T12:00:00+00:00")
+    subj_s, html_s, text_s = G.build_buyer_confirmation(self_gift)
+    subj_e, html_e, text_e = G.build_buyer_confirmation(email_gift)
+    subj_r, html_r, text_r = G.build_recipient_gift(dict(email_gift, message="Love you"))
+    # The golfer always gets the explainer; the forward box only appears for self delivery.
+    assert G.EXPLAINER in text_r and G.EXPLAINER in text_s
+    assert "Forwarding?" in html_s and "Forwarding?" not in html_e
+    assert "GL-ABCD-EFGH" in text_s and "GL-ABCD-EFGH" in text_e and "GL-ABCD-EFGH" in text_r
+    for body in (subj_s, html_s, text_s, subj_e, html_e, text_e, subj_r, html_r, text_r):
+        assert "!" not in body.replace("<!DOCTYPE", "").replace("<!--", "")
+        assert "—" not in body
+        assert "snipe" not in body.lower()

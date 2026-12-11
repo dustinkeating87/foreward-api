@@ -242,68 +242,188 @@ def _year_line(gift: dict) -> str:
     return year_line("their")
 
 
-def send_buyer_confirmation(gift: dict) -> bool:
+# What Good Lie is, in one breath. Shared by both gift emails and the card.
+EXPLAINER = ("Good Lie watches the tee sheets at 100+ Toronto-area courses. Tell us the course, "
+             "the day and the window you want, and we text you the second a spot opens. "
+             "You book it yourself.")
+HOW_IT_WORKS = [
+    ("Claim your year", "Sign up with your mobile number. That's where the texts go."),
+    ("Set an alert", "Pick courses, a day, a window and how many players."),
+    ("Get the text", "When a matching time opens, your phone goes off. Book it before someone else does."),
+]
+
+BOARD_ROWS = [
+    ("Glen Abbey", "07:10", False),
+    ("Eagles Nest", "07:20", False),
+    ("Angus Glen", "07:30", False),
+    ("Royal Woodbine", "07:30", False),
+    ("Wooden Sticks", "07:40", False),
+    ("Lakeview", "07:40", True),
+]
+_F = "font-family:Archivo,Helvetica,Arial,sans-serif"
+
+
+def _board_html() -> str:
+    """The SOLD OUT board as a table, so it renders in Gmail and Outlook without images."""
+    head = (f'<tr><td colspan="3" style="padding:0 0 8px;border-bottom:2px solid {INK};{_F};font-size:11px;'
+            f'letter-spacing:.08em;text-transform:uppercase;color:{MUTED}">Tee sheet'
+            f'<span style="float:right">Sat 15 May</span></td></tr>')
+    rows = []
+    for course, tee, opened in BOARD_ROWS:
+        status = (f'<td width="96" style="padding:3px 0 3px 4px"><div style="background:{ACCENT};color:{INK};'
+                  f'border-radius:3px;padding:7px 0;text-align:center;font-weight:800;font-size:13px;'
+                  f'letter-spacing:.05em;{_F}">OPENED</div></td>') if opened else (
+                  f'<td width="96" style="padding:3px 0 3px 4px"><div style="border:2px solid #CCCCCC;color:{MUTED};'
+                  f'border-radius:3px;padding:5px 0;text-align:center;font-weight:700;font-size:13px;'
+                  f'letter-spacing:.05em;{_F}">SOLD OUT</div></td>')
+        rows.append(
+            f'<tr><td style="padding:3px 4px 3px 0"><div style="background:{INK};color:#ffffff;border-radius:3px;'
+            f'padding:7px 10px;font-weight:700;font-size:14px;{_F}">{course}</div></td>'
+            f'<td width="58" style="padding:3px 4px"><div style="background:{INK};color:#ffffff;border-radius:3px;'
+            f'padding:7px 0;text-align:center;font-weight:700;font-size:14px;{_F}">{tee}</div></td>'
+            f'{status}</tr>')
+    return (f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" '
+            f'style="border-collapse:collapse;margin:6px 0 4px">{head}{"".join(rows)}</table>'
+            f'<p style="margin:0 0 24px;{_F};font-size:11px;letter-spacing:.08em;text-transform:uppercase;'
+            f'color:{MUTED}">Example</p>')
+
+
+def _section(title: str) -> str:
+    return (f'<p style="margin:26px 0 10px;padding-top:10px;border-top:3px solid {INK};{_F};font-size:12px;'
+            f'font-weight:700;letter-spacing:.08em;text-transform:uppercase">{html.escape(title)}</p>')
+
+
+def _steps_html() -> str:
+    out = []
+    for i, (t, d) in enumerate(HOW_IT_WORKS, 1):
+        out.append(
+            f'<tr><td width="34" valign="top" style="padding:8px 0;border-bottom:1px solid #CCCCCC">'
+            f'<div style="width:24px;height:24px;line-height:24px;background:{INK};color:#fff;text-align:center;'
+            f'border-radius:3px;font-weight:800;font-size:13px;{_F}">{i}</div></td>'
+            f'<td style="padding:8px 0;border-bottom:1px solid #CCCCCC;{_F};font-size:15px;line-height:1.45">'
+            f'<b>{html.escape(t)}.</b> {html.escape(d)}</td></tr>')
+    return f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0">{"".join(out)}</table>'
+
+
+def _steps_text() -> str:
+    return "\n".join(f"{i}. {t}. {d}" for i, (t, d) in enumerate(HOW_IT_WORKS, 1))
+
+
+def _note_html(note: str, buyer: str) -> str:
+    if not note:
+        return ""
+    return (f'<p style="margin:0 0 22px;font-size:17px;line-height:1.5;border-left:3px solid {ACCENT};'
+            f'padding-left:14px">{html.escape(note).replace(chr(10), "<br>")}'
+            f'<br><span style="color:{MUTED};font-size:13px">{html.escape(buyer)}</span></p>')
+
+
+def _claim_block(code: str, who: str) -> str:
+    return (f'<p style="margin:22px 0 22px">{_button(claim_url(code), "Claim your year")}</p>'
+            f'{_label("Gift code")}{_code_block(code)}'
+            f'<p style="margin:-8px 0 0;font-size:14px;line-height:1.5;color:{MUTED}">'
+            f'Or enter the code at goodlie.golf/gift/claim. {html.escape(year_line(who))}</p>')
+
+
+def _send_when(gift: dict) -> str:
+    when = _parse_iso(gift["send_at"]).astimezone(TORONTO)
+    return f"{fmt_day(when.date())} at {when.strftime('%-I:%M%p').lower()}"
+
+
+def build_buyer_confirmation(gift: dict) -> tuple[str, str, str]:
     code = gift["code"]
-    recipient = gift["recipient_name"]
+    recipient = clean_line(gift["recipient_name"], 60)
+    buyer = clean_line(gift["buyer_name"], 60)
+    note = gift.get("message") or ""
+    subject = f"Your gift for {recipient} is set"
+    gave = (f"A year of tee time texts. Good Lie watches the tee sheets at 100+ Toronto-area courses. "
+            f"{recipient} tells us the course, the day and the window they want, and we text them the "
+            f"second a spot opens. They book it themselves.")
     if gift["delivery"] == "email":
-        when = _parse_iso(gift["send_at"]).astimezone(TORONTO)
-        delivery_line = (f"We'll email {recipient} at {gift['recipient_email']} on "
-                         f"{fmt_day(when.date())} at {when.strftime('%-I:%M%p').lower()}. "
-                         f"The card is attached too, if you'd like something to hand over.")
+        when = _send_when(gift)
+        next_html = (
+            f'<p style="margin:0 0 12px;font-size:15px;line-height:1.5"><b>{html.escape(when)}.</b> '
+            f'{html.escape(recipient)} gets an email from us at {html.escape(gift["recipient_email"])} with '
+            f'{"your note, " if note else ""}this board and a Claim your year button.</p>'
+            f'<p style="margin:0 0 12px;font-size:15px;line-height:1.5">Want something to hand over too? '
+            f'The card is attached, ready to print.</p>'
+            f'<p style="margin:18px 0 0">{_button(card_url(code), "Print the card")}</p>')
+        next_text = (f"{when}: {recipient} gets an email from us at {gift['recipient_email']} with "
+                     f"{'your note and ' if note else ''}a Claim your year button.\n"
+                     f"The card is attached if you'd like something to hand over: {card_url(code)}")
+        forward_html = ""
+        forward_text = ""
     else:
-        delivery_line = (f"Print the attached card or forward this email to {recipient}. "
-                         f"The code is all they need.")
-    subject = f"Your gift for {clean_line(recipient, 60)} is set"
-    text = (
-        f"Your gift is set.\n\n"
-        f"A year of Good Lie for {recipient}.\n\n"
-        f"{delivery_line}\n\n"
-        f"Gift code: {code}\n"
-        f"Claim at: {claim_url(code)}\n\n"
-        f"{_year_line(gift)}\n\n"
-        f"Questions: reply to this email.\n\nGood Lie"
-    )
+        next_html = (
+            f'<p style="margin:0 0 12px;font-size:15px;line-height:1.5">Print the card and put it in an '
+            f'envelope, or forward this email. Everything {html.escape(recipient)} needs is in the box below.</p>'
+            f'<p style="margin:18px 0 0">{_button(card_url(code), "Print the card")}</p>')
+        next_text = (f"Print the card ({card_url(code)}) or forward this email. "
+                     f"Everything {recipient} needs is below.")
+        forward_html = (
+            f'<div style="margin:30px 0 0;border:2px dashed #CCCCCC;border-radius:4px;padding:22px">'
+            f'<p style="margin:0 0 6px;{_F};font-size:11px;letter-spacing:.08em;text-transform:uppercase;'
+            f'color:{MUTED}">Forwarding? This part is for {html.escape(recipient)}</p>'
+            f'<h2 style="margin:0 0 14px;font-size:22px;line-height:1.2">{html.escape(buyer)} got you a year of Good Lie.</h2>'
+            f'{_note_html(note, buyer)}'
+            f'<p style="margin:0 0 14px;font-size:15px;line-height:1.5">{html.escape(EXPLAINER)}</p>'
+            f'{_steps_html()}{_claim_block(code, "your")}</div>')
+        forward_text = (f"\n\n---- For {recipient} ----\n{buyer} got you a year of Good Lie.\n"
+                        + (f'"{note}"\n' if note else "")
+                        + f"{EXPLAINER}\n{_steps_text()}\nClaim your year: {claim_url(code)}\n"
+                        f"Gift code: {code}\n{year_line('your')}")
     inner = (
-        f'<h1 style="margin:0 0 6px;font-size:26px;line-height:1.15">Your gift is set.</h1>'
-        f'<p style="margin:0 0 22px;font-size:16px">A year of Good Lie for {html.escape(recipient)}.</p>'
-        f'<p style="margin:0 0 22px;font-size:15px;line-height:1.5">{html.escape(delivery_line)}</p>'
-        f'{_label("Gift code")}{_code_block(code)}'
-        f'<p style="margin:0 0 22px;font-size:14px;line-height:1.5;color:{MUTED}">{html.escape(_year_line(gift))}</p>'
-        f'<p style="margin:0;font-size:14px">Questions: just reply.</p>'
+        f'{_label("Good Lie  ·  Gift")}'
+        f'<h1 style="margin:0 0 6px;font-size:30px;line-height:1.1;letter-spacing:-.02em">Your gift is set.</h1>'
+        f'<p style="margin:0 0 22px;font-size:17px">A year of Good Lie for {html.escape(recipient)}.</p>'
+        f'{_board_html()}'
+        f'{_section("What you gave")}'
+        f'<p style="margin:0;font-size:15px;line-height:1.5">{html.escape(gave)}</p>'
+        f'{_section("What happens next")}{next_html}'
+        f'{_section("Their code")}{_code_block(code)}'
+        f'<p style="margin:-8px 0 0;font-size:14px;line-height:1.5;color:{MUTED}">{html.escape(year_line("their"))} '
+        f'Paid once, nothing renews.</p>'
+        f'{forward_html}'
+        f'<p style="margin:26px 0 0;font-size:14px">Questions: just reply.</p>'
     )
-    return _send_html(gift["buyer_email"], subject, _wrap(inner), text, _pdf_attachment(gift))
+    text = (f"Your gift is set.\nA year of Good Lie for {recipient}.\n\nWhat you gave\n{gave}\n\n"
+            f"What happens next\n{next_text}\n\nTheir code: {code}\n{year_line('their')} Paid once, nothing renews."
+            f"{forward_text}\n\nQuestions: reply to this email.\n\nGood Lie")
+    return subject, _wrap(inner), text
 
 
-def send_recipient_gift(gift: dict) -> bool:
+def build_recipient_gift(gift: dict) -> tuple[str, str, str]:
     code = gift["code"]
+    recipient = clean_line(gift["recipient_name"], 60)
     buyer = clean_line(gift["buyer_name"], 60)
     note = gift.get("message") or ""
     subject = f"{buyer} got you a year of Good Lie"
-    text = (
-        f"{gift['recipient_name']},\n\n"
-        f"{buyer} got you a year of Good Lie.\n\n"
-        + (f"\"{note}\"\n\n" if note else "")
-        + "Tell us the course, the day and the window. We watch the tee sheet "
-          "and text you the second a spot opens.\n\n"
-        f"Claim your year: {claim_url(code)}\n"
-        f"Gift code: {code}\n\n"
-        f"{year_line('your')}\n\nGood Lie"
-    )
-    note_html = (f'<p style="margin:0 0 22px;font-size:16px;line-height:1.5;border-left:3px solid {ACCENT};'
-                 f'padding-left:12px">{html.escape(note).replace(chr(10), "<br>")}'
-                 f'<br><span style="color:{MUTED};font-size:13px">{html.escape(buyer)}</span></p>') if note else ""
     inner = (
-        f'<p style="margin:0 0 6px;font-size:15px">{html.escape(gift["recipient_name"])},</p>'
-        f'<h1 style="margin:0 0 18px;font-size:26px;line-height:1.15">{html.escape(buyer)} got you a year of Good Lie.</h1>'
-        f'{note_html}'
-        f'<p style="margin:0 0 22px;font-size:15px;line-height:1.5">Tell us the course, the day and the window. '
-        f'We watch the tee sheet and text you the second a spot opens.</p>'
-        f'<p style="margin:0 0 24px">{_button(claim_url(code), "Claim your year")}</p>'
-        f'{_label("Gift code")}{_code_block(code)}'
-        f'<p style="margin:0;font-size:14px;line-height:1.5;color:{MUTED}">'
-        f'{html.escape(year_line("your"))}</p>'
+        f'{_label("Good Lie  ·  A gift for " + recipient)}'
+        f'<h1 style="margin:0 0 18px;font-size:30px;line-height:1.1;letter-spacing:-.02em">'
+        f'{html.escape(buyer)} got you a year of Good Lie.</h1>'
+        f'{_note_html(note, buyer)}'
+        f'{_board_html()}'
+        f'{_section("What this is")}'
+        f'<p style="margin:0;font-size:15px;line-height:1.5">{html.escape(EXPLAINER)}</p>'
+        f'{_section("How it works")}{_steps_html()}'
+        f'{_claim_block(code, "your")}'
     )
-    return _send_html(gift["recipient_email"], subject, _wrap(inner), text, _pdf_attachment(gift))
+    text = (f"{recipient},\n\n{buyer} got you a year of Good Lie.\n\n"
+            + (f'"{note}"\n\n' if note else "")
+            + f"What this is\n{EXPLAINER}\n\nHow it works\n{_steps_text()}\n\n"
+            f"Claim your year: {claim_url(code)}\nGift code: {code}\n{year_line('your')}\n\nGood Lie")
+    return subject, _wrap(inner), text
+
+
+def send_buyer_confirmation(gift: dict) -> bool:
+    subject, html_body, text = build_buyer_confirmation(gift)
+    return _send_html(gift["buyer_email"], subject, html_body, text, _pdf_attachment(gift))
+
+
+def send_recipient_gift(gift: dict) -> bool:
+    subject, html_body, text = build_recipient_gift(gift)
+    return _send_html(gift["recipient_email"], subject, html_body, text, _pdf_attachment(gift))
+
 
 
 def send_renewal_email(to: str, access_until: datetime) -> bool:

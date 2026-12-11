@@ -29,6 +29,13 @@ PALE = HexColor("#F0F0F0")
 _FONT_DIR = os.path.join(os.path.dirname(__file__), "assets", "fonts")
 _fonts_loaded = False
 
+# Shorter than the email's steps: three narrow columns on the card.
+CARD_STEPS = [
+    ("Claim your year", "Sign up with your mobile number. The texts go there."),
+    ("Set an alert", "Courses, a day, a window, how many players."),
+    ("Get the text", "A matching time opens, your phone goes off."),
+]
+
 BOARD_ROWS = [
     # (course, day, time, opened)
     ("Glen Abbey", "Sat 15 May", "07:10", False),
@@ -147,7 +154,7 @@ def render_gift_card_pdf(gift: dict, year_line: Optional[str] = None) -> bytes:
     # Masthead
     _tracked(c, left, y, "Good Lie", "Archivo-ExtraBold", 11, color=INK)
     _tracked(c, right, y, "Gift  ·  One year", "Archivo-Bold", 9, align="right")
-    y -= 0.62 * inch
+    y -= 0.55 * inch
 
     # Headline
     head = f"For {recipient}."
@@ -169,7 +176,7 @@ def render_gift_card_pdf(gift: dict, year_line: Optional[str] = None) -> bytes:
     for label, frac in (("Course", col_course), ("Day", col_day), ("Time", col_time), ("Status", col_status)):
         _tracked(c, left + inner_w * frac, y, label, "Archivo-Bold", 7.5)
     y -= 0.12 * inch
-    row_h, flap_h = 0.5 * inch, 0.36 * inch
+    row_h, flap_h = 0.42 * inch, 0.31 * inch
     for course, day, tee, opened in BOARD_ROWS:
         y -= row_h
         fy = y + (row_h - flap_h) / 2
@@ -189,9 +196,18 @@ def render_gift_card_pdf(gift: dict, year_line: Optional[str] = None) -> bytes:
     _tracked(c, left, y, "Example board", "Archivo", 7)
     y -= 0.5 * inch
 
+    # The explainer sits on a fixed band just above the code block; the note
+    # gets whatever room is left between the board and that band.
+    base = cy + 0.5 * inch
+    explainer_top = base + 1.55 * inch + 0.3 * inch + 1.45 * inch
+    room_lines = max(1, int((y - explainer_top - 0.45 * inch) // 18))
+
     # Note from the buyer
     if message:
-        lines = _wrap(message, "Archivo", 13, inner_w - 16)[:6]
+        lines = _wrap(message, "Archivo", 13, inner_w - 16)
+        if len(lines) > room_lines:
+            lines = lines[:room_lines]
+            lines[-1] = lines[-1].rstrip(" .,") + "..."
         block_h = len(lines) * 18 + (20 if buyer else 0)
         c.setFillColor(ACCENT)
         c.rect(left, y - block_h + 12, 3, block_h, stroke=0, fill=1)
@@ -212,8 +228,39 @@ def render_gift_card_pdf(gift: dict, year_line: Optional[str] = None) -> bytes:
         c.drawString(left, y, f"From {buyer}")
         y -= 0.4 * inch
 
+    # What this is: the golfer may never have heard of Good Lie.
+    from app.gift import EXPLAINER
+    y = explainer_top
+    c.setFillColor(INK)
+    c.rect(left, y, inner_w, 2, stroke=0, fill=1)
+    y -= 0.2 * inch
+    _tracked(c, left, y, "What this is", "Archivo-Bold", 8, color=INK)
+    y -= 0.22 * inch
+    c.setFillColor(INK)
+    c.setFont("Archivo", 11.5)
+    for line in _wrap(EXPLAINER, "Archivo", 11.5, inner_w)[:3]:
+        c.drawString(left, y, line)
+        y -= 15
+    y -= 8
+    col_w = (inner_w - 2 * 12) / 3
+    for i, (title, desc) in enumerate(CARD_STEPS):
+        x = left + i * (col_w + 12)
+        c.setFillColor(INK)
+        c.roundRect(x, y - 4, 15, 15, 2, stroke=0, fill=1)
+        c.setFillColor(white)
+        c.setFont("Archivo-ExtraBold", 9)
+        c.drawCentredString(x + 7.5, y + 0.5, str(i + 1))
+        c.setFillColor(INK)
+        c.setFont("Archivo-Bold", 10.5)
+        c.drawString(x + 21, y, title)
+        c.setFont("Archivo", 9.5)
+        c.setFillColor(MUTED)
+        ty = y - 14
+        for line in _wrap(desc, "Archivo", 9.5, col_w)[:2]:
+            c.drawString(x, ty, line)
+            ty -= 12
+
     # Code block, pinned to the bottom of the card
-    base = cy + 0.5 * inch
     c.setFillColor(INK)
     c.rect(left, base + 1.55 * inch, inner_w, 3, stroke=0, fill=1)
     _tracked(c, left, base + 1.3 * inch, "Your gift code", "Archivo-Bold", 8)
