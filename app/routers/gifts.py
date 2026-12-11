@@ -153,9 +153,8 @@ def _public_gift(gift: dict, include_code: bool) -> dict:
 def gift_by_session(session_id: str, request: Request):
     """Thanks page: the buyer comes back from Stripe with the session id."""
     _rate_limit(request, "lookup", LOOKUPS_PER_IP_PER_DAY)
-    res = (supabase_admin.table("gift_codes").select("*")
-           .eq("stripe_checkout_session_id", session_id).maybe_single().execute())
-    gift = res.data if res else None
+    gift = G.fetch_one(supabase_admin.table("gift_codes").select("*")
+                       .eq("stripe_checkout_session_id", session_id))
     if not gift:
         raise HTTPException(status_code=404, detail="Gift not found")
     if gift["status"] == "pending":
@@ -164,8 +163,8 @@ def gift_by_session(session_id: str, request: Request):
             s = stripe.checkout.Session.retrieve(session_id)
             if s.get("payment_status") == "paid":
                 G.mark_gift_paid(s)
-                gift = (supabase_admin.table("gift_codes").select("*")
-                        .eq("id", gift["id"]).maybe_single().execute()).data or gift
+                gift = G.fetch_one(supabase_admin.table("gift_codes").select("*")
+                                   .eq("id", gift["id"])) or gift
         except stripe.StripeError:
             pass
     paid = gift["status"] in ("paid", "claimed")
@@ -179,8 +178,7 @@ def gift_preview(code: str, request: Request):
     norm = G.normalize_code(code)
     if not norm:
         raise HTTPException(status_code=404, detail="We can't find that gift code.")
-    res = supabase_admin.table("gift_codes").select("*").eq("code", norm).maybe_single().execute()
-    gift = res.data if res else None
+    gift = G.fetch_one(supabase_admin.table("gift_codes").select("*").eq("code", norm))
     if not gift or gift["status"] in ("pending", "void"):
         raise HTTPException(status_code=404, detail="We can't find that gift code.")
     out = _public_gift(gift, include_code=False)
@@ -192,9 +190,7 @@ def gift_preview(code: str, request: Request):
 def gift_card_pdf(code: str, request: Request):
     _rate_limit(request, "lookup", LOOKUPS_PER_IP_PER_DAY)
     norm = G.normalize_code(code)
-    res = (supabase_admin.table("gift_codes").select("*").eq("code", norm).maybe_single().execute()
-           if norm else None)
-    gift = res.data if res else None
+    gift = G.fetch_one(supabase_admin.table("gift_codes").select("*").eq("code", norm)) if norm else None
     if not gift or gift["status"] not in ("paid", "claimed"):
         raise HTTPException(status_code=404, detail="Gift not found")
     from app.gift_card import render_gift_card_pdf

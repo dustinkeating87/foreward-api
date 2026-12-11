@@ -390,3 +390,22 @@ def test_new_emails_explain_the_service_and_follow_copy_rules():
         assert "!" not in body.replace("<!DOCTYPE", "").replace("<!--", "")
         assert "—" not in body
         assert "snipe" not in body.lower()
+
+
+def test_gift_codes_never_read_with_single():
+    # postgrest-py treats a single object with a truthy "message" as an API
+    # error, and gift_codes has a message column (500 in prod, 2026-12-11).
+    import pathlib, re
+    for f in ("app/gift.py", "app/routers/gifts.py"):
+        src = pathlib.Path(f).read_text()
+        bad = re.findall(r'table\("gift_codes"\)[^;]{0,200}?\.(?:maybe_)?single\(\)', src)
+        assert not bad, (f, bad)
+
+
+def test_fetch_one_takes_first_row():
+    q = MagicMock()
+    q.limit.return_value.execute.return_value = MagicMock(data=[{"code": "A", "message": "Love you"}])
+    assert G.fetch_one(q) == {"code": "A", "message": "Love you"}
+    q.limit.assert_called_once_with(1)
+    q.limit.return_value.execute.return_value = MagicMock(data=[])
+    assert G.fetch_one(q) is None

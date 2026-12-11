@@ -68,6 +68,19 @@ CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 
 # ── Pure helpers ──────────────────────────────────────────────────────────────
 
+def fetch_one(query) -> Optional[dict]:
+    """First row of a gift_codes query, or None.
+
+    Never use .single()/.maybe_single() on gift_codes: postgrest-py rejects any
+    single-object response with a truthy "message" key as an API error, and
+    gift_codes has a message column, so every gift with a note would 500.
+    """
+    data = query.limit(1).execute().data
+    if isinstance(data, list):
+        return data[0] if data else None
+    return data or None
+
+
 def generate_code() -> str:
     raw = "".join(secrets.choice(CODE_ALPHABET) for _ in range(8))
     return f"GL-{raw[:4]}-{raw[4:]}"
@@ -514,9 +527,7 @@ def claim_gift(code: str, user_id: str, now: Optional[datetime] = None) -> dict:
     if not code:
         raise GiftClaimError(404, "That code doesn't look right. It's on the card: GL-XXXX-XXXX.")
 
-    gift = (supabase_admin.table("gift_codes").select("*").eq("code", code)
-            .maybe_single().execute())
-    gift = gift.data if gift else None
+    gift = fetch_one(supabase_admin.table("gift_codes").select("*").eq("code", code))
     if not gift or gift["status"] in ("pending", "void"):
         raise GiftClaimError(404, "We can't find that gift code.")
     if gift["status"] == "claimed":
