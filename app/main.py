@@ -6,7 +6,8 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from email.mime.text import MIMEText
 from typing import Optional
-from fastapi import FastAPI, HTTPException, Header, Query
+from fastapi import FastAPI, HTTPException, Header, Query, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from app.routers import auth, alerts, billing, invites, admin, course_requests, activity, phone_verification, courses, gifts
@@ -56,6 +57,20 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+@app.exception_handler(Exception)
+async def unhandled_error(request: Request, exc: Exception):
+    # Return JSON (which passes through CORS) instead of a bare 500, so the
+    # site shows an error rather than "Failed to fetch". The short error name
+    # helps diagnose problems without access to the server logs.
+    log.exception("Unhandled error on %s %s", request.method, request.url.path)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Something went wrong on our side. Try again in a minute.",
+                 "error": f"{type(exc).__name__}: {str(exc)[:200]}"},
+        headers={"Access-Control-Allow-Origin": "*"},
+    )
+
 
 app.include_router(auth.router)
 app.include_router(alerts.router)
