@@ -602,26 +602,30 @@ REMINDER_LINK = (f"{SITE_URL}/gift?utm_source=email&utm_medium=reminder"
 
 def build_checkout_reminder(gift: dict) -> tuple[str, str, str]:
     recipient = clean_line(gift.get("recipient_name"), 60) or "your golfer"
-    subject = f"Your gift for {recipient} is still waiting"
+    subject = "Yes, this is one of those emails"
+    head = "Yes, this is one of those emails."
     lines = [
-        f"You got as far as checkout on a year of Good Lie for {recipient}. Nothing was charged.",
-        "If you still want to give it, it takes a minute. Buy it as late as Christmas Eve and "
-        "it can land in their inbox at 7am Christmas morning, or print the card and hand it over.",
-        "Not for them, or it doesn't work? We refund it in full.",
+        f"Annoying, we know. Less annoying than {recipient} never getting the tee time they wanted, though.",
+        "We can fix both. We solemnly swear never to email you about this again. "
+        f"The other one is on you: finish the gift and {recipient} gets a text the second "
+        "a spot opens, all year.",
+        "That is how you become the best gift giver a golfer ever had. Nothing was charged, "
+        "it takes a minute, and bought as late as Christmas Eve it still lands in their inbox "
+        "Christmas morning. Not for them? We refund it in full.",
     ]
     inner = (
         f'{_label("Good Lie  ·  Gift")}'
         f'<h1 style="margin:0 0 14px;font-size:26px;line-height:1.15;letter-spacing:-.02em">'
-        f'Your gift for {html.escape(recipient)} is still waiting.</h1>'
+        f'{html.escape(head)}</h1>'
         + "".join(f'<p style="margin:0 0 12px;font-size:15px;line-height:1.5">{html.escape(t)}</p>'
                   for t in lines)
         + f'<p style="margin:18px 0 0">{_button(REMINDER_LINK, "Finish the gift, $49.99")}</p>'
         f'<p style="margin:22px 0 0;font-size:13px;line-height:1.5;color:{MUTED}">'
-        f'This is the only reminder we will send. Questions: just reply.</p>'
+        f'Questions: just reply.</p>'
     )
-    text = ("\n\n".join([f"Your gift for {recipient} is still waiting."] + lines)
+    text = ("\n\n".join([head] + lines)
             + f"\n\nFinish the gift, $49.99: {REMINDER_LINK}\n\n"
-            "This is the only reminder we will send. Questions: just reply.\n\nGood Lie")
+            "Questions: just reply.\n\nGood Lie")
     return subject, _wrap(inner), text
 
 

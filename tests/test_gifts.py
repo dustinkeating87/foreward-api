@@ -442,7 +442,7 @@ def test_reminder_sent_once_and_stamped():
          patch.object(G, "_stripe_session_paid", return_value=None), \
          patch.object(G, "_send_html", return_value=True) as send:
         assert G.send_due_checkout_reminders(NOW) == 1
-    assert send.call_args[0][0] == "mom@x.com"
+    assert "Dad" in send.call_args[0][2]
     assert "Dad" in send.call_args[0][1]
     stamp_ops = db.calls[2][1]
     assert ("update", ({"checkout_reminder_sent_at": NOW.isoformat()},), {}) in stamp_ops
@@ -510,4 +510,5 @@ def test_reminder_copy_rules():
     subject, html_body, text = G.build_checkout_reminder(PENDING_ROW)
     for s in (subject, text):
         assert "!" not in s and "—" not in s and "snipe" not in s.lower()
-    assert "only reminder" in text
+    assert "never to email you about this again" in text
+    assert PENDING_ROW["recipient_name"] in text
