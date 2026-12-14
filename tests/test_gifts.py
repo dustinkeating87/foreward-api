@@ -426,3 +426,88 @@ def test_checkout_skips_founder_coupon_while_offer_closed():
         B.create_checkout_session(B.CheckoutSessionRequest(), current_user=MagicMock(id="u1", email="a@b.c"))
     assert "discounts" not in created[0]
     assert created[1]["discounts"] == [{"coupon": "coupon_x"}]
+
+
+# ── Checkout reminder ────────────────────────────────────────────────────────
+
+PENDING_ROW = {"id": "p1", "code": "GL-AAAA-BBBB", "status": "pending", "buyer_email": "Mom@x.com",
+               "recipient_name": "Dad", "stripe_checkout_session_id": "cs_1",
+               "created_at": "2026-12-13T16:43:00+00:00"}
+NOW = datetime(2026, 12, 14, 16, 0, tzinfo=timezone.utc)
+
+
+def test_reminder_sent_once_and_stamped():
+    db = FakeDB({"gift_codes": [[PENDING_ROW], [], [{"id": "p1"}]]})
+    with patch.object(G, "supabase_admin", db), \
+         patch.object(G, "_stripe_session_paid", return_value=None), \
+         patch.object(G, "_send_html", return_value=True) as send:
+        assert G.send_due_checkout_reminders(NOW) == 1
+    assert send.call_args[0][0] == "mom@x.com"
+    assert "Dad" in send.call_args[0][1]
+    stamp_ops = db.calls[2][1]
+    assert ("update", ({"checkout_reminder_sent_at": NOW.isoformat()},), {}) in stamp_ops
+
+
+def test_reminder_skipped_when_stamp_lost_race():
+    db = FakeDB({"gift_codes": [[PENDING_ROW], [], []]})
+    with patch.object(G, "supabase_admin", db), \
+         patch.object(G, "_stripe_session_paid", return_value=None), \
+         patch.object(G, "_send_html", return_value=True) as send:
+        assert G.send_due_checkout_reminders(NOW) == 0
+    send.assert_not_called()
+
+
+def test_reminder_not_sent_if_bought_later():
+    db = FakeDB({"gift_codes": [[PENDING_ROW], [{"id": "g9"}], []]})
+    with patch.object(G, "supabase_admin", db), \
+         patch.object(G, "_stripe_session_paid", return_value=None), \
+         patch.object(G, "_send_html", return_value=True) as send:
+        assert G.send_due_checkout_reminders(NOW) == 0
+    send.assert_not_called()
+
+
+def test_reminder_marks_paid_when_webhook_missed():
+    paid = {"id": "cs_1", "payment_status": "paid", "metadata": {"gift_id": "p1"}}
+    db = FakeDB({"gift_codes": [[PENDING_ROW]]})
+    with patch.object(G, "supabase_admin", db), \
+         patch.object(G, "_stripe_session_paid", return_value=paid), \
+         patch.object(G, "mark_gift_paid") as mark, \
+         patch.object(G, "_send_html", return_value=True) as send:
+        assert G.send_due_checkout_reminders(NOW) == 0
+    mark.assert_called_once_with(paid)
+    send.assert_not_called()
+
+
+def test_reminder_skipped_on_stripe_error():
+    db = FakeDB({"gift_codes": [[PENDING_ROW]]})
+    with patch.object(G, "supabase_admin", db), \
+         patch.object(G, "_stripe_session_paid", side_effect=RuntimeError("down")), \
+         patch.object(G, "_send_html", return_value=True) as send:
+        assert G.send_due_checkout_reminders(NOW) == 0
+    send.assert_not_called()
+
+
+def test_reminder_failed_send_clears_stamp():
+    db = FakeDB({"gift_codes": [[PENDING_ROW], [], [{"id": "p1"}], []]})
+    with patch.object(G, "supabase_admin", db), \
+         patch.object(G, "_stripe_session_paid", return_value=None), \
+         patch.object(G, "_send_html", return_value=False):
+        assert G.send_due_checkout_reminders(NOW) == 0
+    assert ("update", ({"checkout_reminder_sent_at": None},), {}) in db.calls[3][1]
+
+
+def test_one_reminder_per_buyer():
+    other = dict(PENDING_ROW, id="p2", code="GL-CCCC-DDDD", buyer_email="mom@x.com")
+    db = FakeDB({"gift_codes": [[PENDING_ROW, other], [], [{"id": "p1"}, {"id": "p2"}]]})
+    with patch.object(G, "supabase_admin", db), \
+         patch.object(G, "_stripe_session_paid", return_value=None), \
+         patch.object(G, "_send_html", return_value=True) as send:
+        assert G.send_due_checkout_reminders(NOW) == 1
+    assert send.call_count == 1
+
+
+def test_reminder_copy_rules():
+    subject, html_body, text = G.build_checkout_reminder(PENDING_ROW)
+    for s in (subject, text):
+        assert "!" not in s and "—" not in s and "snipe" not in s.lower()
+    assert "only reminder" in text

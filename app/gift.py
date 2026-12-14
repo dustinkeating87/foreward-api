@@ -589,6 +589,110 @@ def _user_email(user: dict) -> Optional[str]:
         return None
 
 
+# ── Checkout reminder ─────────────────────────────────────────────────────────
+# One email to a buyer who reached Stripe and did not pay. Sent once, about an
+# hour later, never again. CASL: a one-off reply to a purchase the person
+# started (an inquiry), not marketing; no list, no follow-ups.
+
+REMINDER_AFTER = timedelta(hours=1)
+REMINDER_MAX_AGE = timedelta(hours=72)
+REMINDER_LINK = (f"{SITE_URL}/gift?utm_source=email&utm_medium=reminder"
+                 f"&utm_campaign=gift_xmas_2026")
+
+
+def build_checkout_reminder(gift: dict) -> tuple[str, str, str]:
+    recipient = clean_line(gift.get("recipient_name"), 60) or "your golfer"
+    subject = f"Your gift for {recipient} is still waiting"
+    lines = [
+        f"You got as far as checkout on a year of Good Lie for {recipient}. Nothing was charged.",
+        "If you still want to give it, it takes a minute. Buy it as late as Christmas Eve and "
+        "it can land in their inbox at 7am Christmas morning, or print the card and hand it over.",
+        "Not for them, or it doesn't work? We refund it in full.",
+    ]
+    inner = (
+        f'{_label("Good Lie  ·  Gift")}'
+        f'<h1 style="margin:0 0 14px;font-size:26px;line-height:1.15;letter-spacing:-.02em">'
+        f'Your gift for {html.escape(recipient)} is still waiting.</h1>'
+        + "".join(f'<p style="margin:0 0 12px;font-size:15px;line-height:1.5">{html.escape(t)}</p>'
+                  for t in lines)
+        + f'<p style="margin:18px 0 0">{_button(REMINDER_LINK, "Finish the gift, $49.99")}</p>'
+        f'<p style="margin:22px 0 0;font-size:13px;line-height:1.5;color:{MUTED}">'
+        f'This is the only reminder we will send. Questions: just reply.</p>'
+    )
+    text = ("\n\n".join([f"Your gift for {recipient} is still waiting."] + lines)
+            + f"\n\nFinish the gift, $49.99: {REMINDER_LINK}\n\n"
+            "This is the only reminder we will send. Questions: just reply.\n\nGood Lie")
+    return subject, _wrap(inner), text
+
+
+def _stripe_session_paid(session_id: Optional[str]) -> Optional[dict]:
+    """The Stripe session if it turned out to be paid; None if unpaid. Raises on Stripe errors."""
+    if not session_id:
+        return None
+    import stripe
+    from app.config import settings
+    stripe.api_key = settings.stripe_secret_key
+    s = stripe.checkout.Session.retrieve(session_id)
+    return s if s.get("payment_status") == "paid" else None
+
+
+def send_due_checkout_reminders(now: Optional[datetime] = None) -> int:
+    now = now or datetime.now(timezone.utc)
+    rows = (
+        supabase_admin.table("gift_codes").select("*")
+        .eq("status", "pending")
+        .is_("checkout_reminder_sent_at", "null")
+        .lte("created_at", (now - REMINDER_AFTER).isoformat())
+        .gte("created_at", (now - REMINDER_MAX_AGE).isoformat())
+        .order("created_at", desc=True)
+        .execute()
+    ).data or []
+    sent = 0
+    seen: set[str] = set()
+    for gift in rows:
+        email = (gift.get("buyer_email") or "").lower()
+        if not email or email in seen:
+            continue
+        seen.add(email)
+        try:
+            paid = _stripe_session_paid(gift.get("stripe_checkout_session_id"))
+        except Exception:
+            log.exception("gift reminder: stripe check failed for %s, skipping", gift.get("code"))
+            continue
+        if paid:
+            mark_gift_paid(paid)  # webhook was missed; this sends the receipt instead
+            continue
+        # Bought on another attempt? Then say nothing.
+        bought = (
+            supabase_admin.table("gift_codes").select("id")
+            .eq("buyer_email", email).in_("status", ["paid", "claimed"])
+            .gte("created_at", gift["created_at"]).limit(1).execute()
+        ).data or []
+        stamp = now.isoformat()
+        if bought:
+            supabase_admin.table("gift_codes").update({"checkout_reminder_sent_at": stamp}) \
+                .eq("buyer_email", email).eq("status", "pending") \
+                .is_("checkout_reminder_sent_at", "null").execute()
+            continue
+        # Stamp every pending row for this buyer first, so two loop ticks or
+        # two instances can never both send.
+        claimed = (
+            supabase_admin.table("gift_codes").update({"checkout_reminder_sent_at": stamp})
+            .eq("buyer_email", email).eq("status", "pending")
+            .is_("checkout_reminder_sent_at", "null").execute()
+        ).data or []
+        if not claimed:
+            continue
+        subject, html_body, text = build_checkout_reminder(gift)
+        if _send_html(email, subject, html_body, text):
+            sent += 1
+            log.info("gift reminder: sent for %s", gift.get("code"))
+        else:
+            supabase_admin.table("gift_codes").update({"checkout_reminder_sent_at": None}) \
+                .in_("id", [r["id"] for r in claimed]).execute()
+    return sent
+
+
 def send_due_recipient_emails(now: Optional[datetime] = None) -> int:
     now = now or datetime.now(timezone.utc)
     due = (
@@ -656,7 +760,8 @@ def end_expired_gift_access(now: Optional[datetime] = None) -> int:
 
 
 def run_gift_jobs() -> None:
-    for job in (send_due_recipient_emails, send_due_renewal_emails, end_expired_gift_access):
+    for job in (send_due_recipient_emails, send_due_renewal_emails, end_expired_gift_access,
+                send_due_checkout_reminders):
         try:
             job()
         except Exception:
