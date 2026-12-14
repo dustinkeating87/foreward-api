@@ -602,16 +602,16 @@ REMINDER_LINK = (f"{SITE_URL}/gift?utm_source=email&utm_medium=reminder"
 
 def build_checkout_reminder(gift: dict) -> tuple[str, str, str]:
     recipient = clean_line(gift.get("recipient_name"), 60) or "your golfer"
-    subject = "Yes, this is one of those emails"
-    head = "Yes, this is one of those emails."
+    subject = "Yes, this is one of those annoying retention emails"
+    head = subject + "."
     lines = [
-        f"Annoying, we know. Less annoying than {recipient} never getting the tee time they wanted, though.",
-        "We can fix both. We solemnly swear never to email you about this again. "
+        f"Annoying, we know - but less annoying than {recipient} never getting the tee time "
+        "they wanted, so our intentions are pure.",
+        "We can fix both. First, we solemnly swear never to email you about this again. "
         f"The other one is on you: finish the gift and {recipient} gets a text the second "
         "a spot opens, all year.",
-        "That is how you become the best gift giver a golfer ever had. Nothing was charged, "
-        "it takes a minute, and bought as late as Christmas Eve it still lands in their inbox "
-        "Christmas morning. Not for them? We refund it in full.",
+        "That is how you become the best gift giver a golfer ever had. And if we're wrong "
+        "and it's not for them? We refund it in full.",
     ]
     inner = (
         f'{_label("Good Lie  ·  Gift")}'
