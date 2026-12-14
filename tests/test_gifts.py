@@ -442,8 +442,8 @@ def test_reminder_sent_once_and_stamped():
          patch.object(G, "_stripe_session_paid", return_value=None), \
          patch.object(G, "_send_html", return_value=True) as send:
         assert G.send_due_checkout_reminders(NOW) == 1
+    assert send.call_args[0][0] == "mom@x.com"
     assert "Dad" in send.call_args[0][2]
-    assert "Dad" in send.call_args[0][1]
     stamp_ops = db.calls[2][1]
     assert ("update", ({"checkout_reminder_sent_at": NOW.isoformat()},), {}) in stamp_ops
 
