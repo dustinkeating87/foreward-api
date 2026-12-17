@@ -512,3 +512,14 @@ def test_reminder_copy_rules():
         assert "!" not in s and "—" not in s and "snipe" not in s.lower()
     assert "never to email you about this again" in text
     assert PENDING_ROW["recipient_name"] in text
+
+
+def test_gift_page_event_whitelist_and_upsert():
+    from fastapi.testclient import TestClient
+    from app.main import app
+    db = FakeDB({"gift_page_events": [[]]})
+    with patch("app.routers.gifts.supabase_admin", db):
+        c = TestClient(app)
+        assert c.post("/gift/event", json={"sid": "abcdefgh12", "event": "form_start", "utm_content": "v19_main"}).status_code == 204
+        assert c.post("/gift/event", json={"sid": "abcdefgh12", "event": "drop table"}).status_code == 204
+    assert len(db.calls) == 1

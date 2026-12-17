@@ -209,3 +209,28 @@ def redeem_gift(body: GiftRedeemRequest, request: Request, current_user=Depends(
         return G.claim_gift(body.code, str(current_user.id))
     except G.GiftClaimError as e:
         raise HTTPException(status_code=e.status, detail=e.detail)
+
+
+# Anonymous gift page funnel events (Dustin 12-17: find where visitors stop).
+# No personal data: a random per-tab id, the step name and the ad's utm_content.
+GIFT_PAGE_EVENTS = {"view", "form_seen", "form_start", "extras_open", "pay_click", "form_error", "checkout_ok"}
+
+
+class GiftPageEvent(BaseModel):
+    sid: str
+    event: str
+    utm_content: Optional[str] = None
+
+
+@router.post("/gift/event", status_code=204)
+def gift_page_event(body: GiftPageEvent):
+    if body.event not in GIFT_PAGE_EVENTS or not (8 <= len(body.sid) <= 64):
+        return Response(status_code=204)
+    try:
+        supabase_admin.table("gift_page_events").upsert(
+            {"session_id": body.sid, "event": body.event, "utm_content": (body.utm_content or "")[:64] or None},
+            on_conflict="session_id,event", ignore_duplicates=True,
+        ).execute()
+    except Exception:
+        log.exception("gift page event insert failed")
+    return Response(status_code=204)
