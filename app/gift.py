@@ -41,7 +41,7 @@ TORONTO = ZoneInfo("America/Toronto")
 
 # ── Product constants ─────────────────────────────────────────────────────────
 
-GIFT_AMOUNT_CENTS = 4999          # $49.99 CAD, one-time
+GIFT_AMOUNT_CENTS = 3900          # $39 CAD, one-time
 GIFT_CURRENCY = "cad"
 GIFT_PRODUCT_NAME = "Good Lie: a year of tee time texts (gift)"
 
@@ -619,12 +619,12 @@ def build_checkout_reminder(gift: dict) -> tuple[str, str, str]:
         f'{html.escape(head)}</h1>'
         + "".join(f'<p style="margin:0 0 12px;font-size:15px;line-height:1.5">{html.escape(t)}</p>'
                   for t in lines)
-        + f'<p style="margin:18px 0 0">{_button(REMINDER_LINK, "Finish the gift, $49.99")}</p>'
+        + f'<p style="margin:18px 0 0">{_button(REMINDER_LINK, "Finish the gift, $39")}</p>'
         f'<p style="margin:22px 0 0;font-size:13px;line-height:1.5;color:{MUTED}">'
         f'Questions: just reply.</p>'
     )
     text = ("\n\n".join([head] + lines)
-            + f"\n\nFinish the gift, $49.99: {REMINDER_LINK}\n\n"
+            + f"\n\nFinish the gift, $39: {REMINDER_LINK}\n\n"
             "Questions: just reply.\n\nGood Lie")
     return subject, _wrap(inner), text
 

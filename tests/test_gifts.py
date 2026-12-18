@@ -266,7 +266,7 @@ def test_checkout_email_delivery_creates_payment_session():
     assert kwargs["mode"] == "payment"
     assert kwargs["metadata"] == {"kind": "gift", "gift_id": "g1"}
     li = kwargs["line_items"][0]
-    assert li["price_data"]["unit_amount"] == 4999 and li["price_data"]["currency"] == "cad"
+    assert li["price_data"]["unit_amount"] == 3900 and li["price_data"]["currency"] == "cad"
     inserted = next(a[0] for n, a, k in db.calls[0][1] if n == "insert")
     assert inserted["send_at"] == "2026-12-25T07:00:00-05:00"
     assert inserted["status"] == "pending"

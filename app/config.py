@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     # The $4.99 founding offer is closed (Dustin, 2026-12-11). Set FOUNDER_OFFER_OPEN=true
     # to apply founder_coupon_id at checkout again. Existing subscriptions keep their coupon.
     founder_offer_open: bool = False
-    stripe_gift_price_id: str = ""  # optional; gift checkout sets $49.99 CAD inline when unset
+    stripe_gift_price_id: str = ""  # optional; gift checkout sets $39 CAD inline when unset
     paywall_email_dry_run: bool = True
 
     model_config = {"env_file": ".env", "extra": "ignore"}
